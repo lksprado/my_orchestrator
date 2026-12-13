@@ -1,6 +1,6 @@
 """NHL (my_ingestion: esportes/nhl): nove entidades JSONB em raw_nhl.
 
-Cadeia única, na ordem em que uma entidade alimenta a seguinte: games_summary é a
+Cadeia única, na ordem em que uma entidade alimenta a seguinte: games_schedule é a
 base dos game_id, teams traduz id -> triCode para club_stats, e club_stats alimenta
 players e player_game_log. Os IDs pendentes saem de consultas na própria raw
 (params_* do nhl_etl.py), então não há dbt no meio: o dbt__build roda depois.
