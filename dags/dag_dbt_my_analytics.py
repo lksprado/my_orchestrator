@@ -1,4 +1,10 @@
-"""dbt do my_analytics (todos os domínios) via Cosmos.
+"""dbt do my_analytics (todos os domínios) via Cosmos, em duas DAGs do Airflow.
+
+- dbt__build: seeds, snapshots e models, um por task, sem testes. Quando tudo
+  termina com sucesso, a task build_ok emite o asset MY_ANALYTICS_BUILD.
+- dbt__test: um único dbt test, agendado nesse asset (roda só depois de um build
+  bem-sucedido; o disparo manual continua possível). Sem retry: os testes só
+  validam dados e repetir não muda o resultado.
 
 O projeto é montado em dbt/my_analytics (em dev, bind mount de ~/workspace/my_analytics).
 A conexão vem da connection postgres_dw; o target recebe o nome do ambiente
@@ -9,6 +15,8 @@ irrelevante: generate_schema_name deriva o schema do caminho do model.
 import os
 from datetime import datetime
 
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import DAG, Asset
 from cosmos import (
     DbtDag,
     ExecutionConfig,
@@ -29,14 +37,19 @@ profile_config = ProfileConfig(
         conn_id="postgres_dw",
         # threads vai no profile (profiles.yml), único lugar de onde o dbt lê:
         # o Cosmos não conhece "threads" em operator_args. Como cada model é uma
-        # task (dbt run --select <model>), threads pesa mesmo é na task única de
-        # testes do AFTER_ALL. Default 1 = dev; prod define DBT_THREADS no .env.
+        # task (dbt run --select <model>), threads pesa mesmo é no dbt test da
+        # DAG dbt__test. Default 1 = dev; prod define DBT_THREADS no .env.
         profile_args={
             "schema": "public",
             "threads": int(os.environ.get("DBT_THREADS", "1")),
         },
     ),
 )
+
+DBT_EXECUTABLE = f"{os.environ['AIRFLOW_HOME']}/dbt_venv/bin/dbt"
+
+# Emitido só quando todos os models do dbt__build terminam com sucesso
+MY_ANALYTICS_BUILD = Asset("my_analytics_build")
 
 dag_dbt_my_analytics = DbtDag(
     project_config=ProjectConfig(
@@ -45,12 +58,12 @@ dag_dbt_my_analytics = DbtDag(
     ),
     profile_config=profile_config,
     render_config=RenderConfig(
-        # after_each põe o teste relationships na task .test da dimensão, que
-        # consulta a fato antes dela existir; os testes vão todos para o fim
-        test_behavior=TestBehavior.AFTER_ALL,
+        # Testes na DAG dbt__test. (after_each também não serviria: põe o teste
+        # relationships na task .test da dimensão, antes de a fato existir.)
+        test_behavior=TestBehavior.NONE,
     ),
     execution_config=ExecutionConfig(
-        dbt_executable_path=f"{os.environ['AIRFLOW_HOME']}/dbt_venv/bin/dbt",
+        dbt_executable_path=DBT_EXECUTABLE,
     ),
     operator_args={
         # dbt_packages/ é vendorado no my_analytics: sem install_deps
@@ -66,8 +79,26 @@ dag_dbt_my_analytics = DbtDag(
     max_active_tasks=int(os.environ.get("DBT_MAX_ACTIVE_TASKS", "2")),
 )
 
-# Testes só validam dados: repetir não muda o resultado, só segura o job.
-# Os models mantêm o retries do default_args.
-for task in dag_dbt_my_analytics.tasks:
-    if isinstance(task, DbtTestLocalOperator):
-        task.retries = 0
+# Fim do build: com o trigger rule padrão (all_success), só roda se nenhum
+# model falhou, e é isso que dispara o dbt__test.
+with dag_dbt_my_analytics:
+    folhas = list(dag_dbt_my_analytics.leaves)
+    folhas >> EmptyOperator(task_id="build_ok", outlets=[MY_ANALYTICS_BUILD])
+
+with DAG(
+    dag_id="dbt__test",
+    schedule=[MY_ANALYTICS_BUILD],
+    start_date=datetime(2026, 9, 13),
+    catchup=False,
+    max_active_runs=1,
+    # Sem retry (exceção à regra retries >= 2 em tests/dags): o resultado de um
+    # teste não muda ao repetir, e a nova tentativa só segura o job.
+    default_args={"retries": 0},
+    tags=["datawarehouses"],
+) as dag_dbt_my_analytics_test:
+    DbtTestLocalOperator(
+        task_id="my_analytics_test",
+        project_dir=DBT_PROJECT,
+        profile_config=profile_config,
+        dbt_executable_path=DBT_EXECUTABLE,
+    )

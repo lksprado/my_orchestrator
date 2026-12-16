@@ -71,6 +71,10 @@ def test_dag_tags(dag_id, dag, fileloc):
         assert not set(dag.tags) - APPROVED_TAGS
 
 
+# DAGs que só validam dados: repetir não muda o resultado (dbt test)
+SEM_RETRY = {"dbt__test"}
+
+
 @pytest.mark.parametrize(
     "dag_id,dag, fileloc", get_dags(), ids=[x[2] for x in get_dags()]
 )
@@ -78,6 +82,9 @@ def test_dag_retries(dag_id, dag, fileloc):
     """
     test if a DAG has retries set
     """
+    if dag_id in SEM_RETRY:
+        assert dag.default_args.get("retries", None) == 0
+        return
     assert (
         dag.default_args.get("retries", None) >= 2
     ), f"{dag_id} in {fileloc} must have task retries >= 2."
