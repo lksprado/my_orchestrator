@@ -1,40 +1,28 @@
-"""dbt do my_analytics (todos os domínios) via Cosmos.
+"""dbt build do my_analytics (todos os domínios) via Cosmos, DAG do Airflow.
 
-O projeto é montado em dbt/my_analytics (em dev, bind mount de ~/workspace/my_analytics).
-A conexão vem da connection postgres_dw; o target recebe o nome do ambiente
-(ENV) só para o dbt saber onde está (target.name). O schema do profile é
-irrelevante: generate_schema_name deriva o schema do caminho do model.
+Seeds, snapshots e models, um por task, sem testes: o status do run reflete só
+os models. A task final build_ok só roda se nenhum model falhou e emite o asset
+MY_ANALYTICS_BUILD, que dispara a DAG dbt__test (dag_dbt_my_analytics_test.py).
+Configuração comum (profile, caminhos, asset) em include/utils/dbt_my_analytics.py.
 """
 
 import os
 from datetime import datetime
 
+from airflow.providers.standard.operators.empty import EmptyOperator
 from cosmos import (
     DbtDag,
     ExecutionConfig,
-    ProfileConfig,
     ProjectConfig,
     RenderConfig,
     TestBehavior,
 )
-from cosmos.profiles import PostgresUserPasswordProfileMapping
 
-DBT_PROJECT = "/usr/local/airflow/dbt/my_analytics"
-
-profile_config = ProfileConfig(
-    profile_name="my_analytics",
-    target_name=os.environ.get("ENV", "dev"),
-    profile_mapping=PostgresUserPasswordProfileMapping(
-        conn_id="postgres_dw",
-        # threads vai no profile (profiles.yml), único lugar de onde o dbt lê:
-        # o Cosmos não conhece "threads" em operator_args. Como cada model é uma
-        # task (dbt run --select <model>), threads pesa mesmo é na task única de
-        # testes do AFTER_ALL. Default 1 = dev; prod define DBT_THREADS no .env.
-        profile_args={
-            "schema": "public",
-            "threads": int(os.environ.get("DBT_THREADS", "1")),
-        },
-    ),
+from include.utils.dbt_my_analytics import (
+    DBT_EXECUTABLE,
+    DBT_PROJECT,
+    MY_ANALYTICS_BUILD,
+    profile_config,
 )
 
 dag_dbt_my_analytics = DbtDag(
@@ -44,12 +32,12 @@ dag_dbt_my_analytics = DbtDag(
     ),
     profile_config=profile_config,
     render_config=RenderConfig(
-        # after_each põe o teste relationships na task .test da dimensão, que
-        # consulta a fato antes dela existir; os testes vão todos para o fim
-        test_behavior=TestBehavior.AFTER_ALL,
+        # Testes na DAG dbt__test. (after_each também não serviria: põe o teste
+        # relationships na task .test da dimensão, antes de a fato existir.)
+        test_behavior=TestBehavior.NONE,
     ),
     execution_config=ExecutionConfig(
-        dbt_executable_path=f"{os.environ['AIRFLOW_HOME']}/dbt_venv/bin/dbt",
+        dbt_executable_path=DBT_EXECUTABLE,
     ),
     operator_args={
         # dbt_packages/ é vendorado no my_analytics: sem install_deps
@@ -64,3 +52,9 @@ dag_dbt_my_analytics = DbtDag(
     # = dev (máquina compartilhada); prod define DBT_MAX_ACTIVE_TASKS no .env.
     max_active_tasks=int(os.environ.get("DBT_MAX_ACTIVE_TASKS", "2")),
 )
+
+# Fim do build: com o trigger rule padrão (all_success), só roda se nenhum
+# model falhou, e é isso que dispara o dbt__test.
+with dag_dbt_my_analytics:
+    folhas = list(dag_dbt_my_analytics.leaves)
+    folhas >> EmptyOperator(task_id="build_ok", outlets=[MY_ANALYTICS_BUILD])
