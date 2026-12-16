@@ -17,6 +17,7 @@ from cosmos import (
     RenderConfig,
     TestBehavior,
 )
+from cosmos.operators.local import DbtTestLocalOperator
 from cosmos.profiles import PostgresUserPasswordProfileMapping
 
 DBT_PROJECT = "/usr/local/airflow/dbt/my_analytics"
@@ -64,3 +65,9 @@ dag_dbt_my_analytics = DbtDag(
     # = dev (máquina compartilhada); prod define DBT_MAX_ACTIVE_TASKS no .env.
     max_active_tasks=int(os.environ.get("DBT_MAX_ACTIVE_TASKS", "2")),
 )
+
+# Testes só validam dados: repetir não muda o resultado, só segura o job.
+# Os models mantêm o retries do default_args.
+for task in dag_dbt_my_analytics.tasks:
+    if isinstance(task, DbtTestLocalOperator):
+        task.retries = 0
