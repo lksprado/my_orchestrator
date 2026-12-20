@@ -66,7 +66,7 @@ with source_dag("<fonte>", schedule="30 2 * * 1", tags=["<dominio>"]) as dag:
 - The ETL is built **inside** each task (`build_etl` creates directories); only the YAML is read at parse.
 - Manual trigger with `steps=["transform","load"]` reprocesses the landing without hitting the source; all tasks use `none_failed` so a skipped step does not skip the rest.
 - **Every DAG file must contain the words "airflow" and "dag"**: DagBag safe mode silently skips files without them. Factory-only files mention Airflow in the docstring. `tests/dags/test_etl_dag.py` fails if a non-ignored file yields no DAG.
-- Exceptions without raw load (atacadao, atacadao_historico, investimentos_fgc) call the my_ingestion function in a plain `@task`; `fundos_imobiliarios` runs `python -m ...run` via `BashOperator` because its logic lives in `__main__`. Solar and weather were `load: none` with the upsert written in the DAG; they are now ordinary `GenericETL` sources (`load: table`, full refresh from the landing), so the DAG only wires the steps.
+- Exceptions without raw load (atacadao_historico, investimentos_fgc) call the my_ingestion function in a plain `@task`; `fundos_imobiliarios` runs `python -m ...run` via `BashOperator` because its logic lives in `__main__`. Atacadão (since 2026-12) is an ordinary `GenericETL` source too: full refresh of `raw_atacadao.atacadao_raw` from the CSVs in `raw/inflation/atacadao`, so nothing may move those files. Solar and weather were `load: none` with the upsert written in the DAG; they are now ordinary `GenericETL` sources (`load: table`, full refresh from the landing), so the DAG only wires the steps.
 - Credentials from `settings` (env), not `Variable.get`. No `setup_logger()` (Airflow configures the root logger).
 - New DAGs start with `schedule=None  # em validação...; original "<cron>"` and get the schedule only after passing validation (`airflow dags test <dag_id> --dagfile-path ...`, compared against the migrated copies in `analytics_dev`).
 - Table names are **aligned** with my_analytics since my_ingestion `b3c79f3`: sources the dbt already read load into those tables (`raw_camara.raw_camara_*`, `raw_senado.raw_senado_*`, `raw_apsystem`, `raw_vide_editora.vide_raw_home_featured`, `raw_google_sheets`). `raw_<fonte>.<entidade>` is only for new sources.
@@ -115,7 +115,6 @@ Astro project at `/srv/airflow` on `atb`. **The default branch is production**: 
 
 ### Known cross-repo mismatches (not fixable here)
 
-- Atacadão: my_ingestion writes CSVs only (no DB load), but my_analytics still reads `raw_atacadao.atacadao_raw`.
 - `investimentos_fgc` SQL reads `intermediate.int_renda_fixa`; my_analytics builds `intermediate_financas.int_renda_fixa` (DAG fails).
 - `atacadao_historico` writes `minha_inflacao.csv` with columns `Mês passado, Var`; my_analytics seed `seed_minha_inflacao.csv` has `Categoria, Mes`.
 - Data from the old databases (`demodados`, `postgres`) does not migrate by itself to `analytics_dev` (upsert tables such as `openweather_daily` must be copied first).
