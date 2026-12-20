@@ -1,6 +1,7 @@
-"""Vide Editorial: páginas das categorias (semanal, só extração).
+"""Vide Editorial: páginas das categorias (semanal).
 
-O my_ingestion não carrega esta entidade (load: none); os JSONs ficam no lake.
+O landing (raw/vide/paginas) acumula os JSONs e cada carga refaz
+raw_vide_editora.vide_raw_category_pages por inteiro a partir dele.
 
 DAG do Airflow montada por include/utils/etl_dag.py.
 """
