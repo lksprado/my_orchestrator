@@ -1,13 +1,13 @@
 """Atacadão: coleta mensal de preços da cesta pessoal.
 
-Exceção ao GenericETL: grava CSVs por palavra-chave em raw/inflation/atacadao e
-não carrega em banco (o dbt consome via seed; ver atacadao_historico).
+DAG do Airflow montada por include/utils/etl_dag.py. O landing
+(raw/inflation/atacadao) acumula os CSVs e cada carga refaz
+raw_atacadao.atacadao_raw por inteiro a partir dele.
 """
 
-from airflow.sdk import task
-from pipelines.precos.atacadao.run import _PRODUCTS_CONFIG, _STORE_CONFIG, search_products
+from pipelines.precos.atacadao.atacadao_etl import CONFIG_FILE, ETLS
 
-from include.utils.etl_dag import source_dag
+from include.utils.etl_dag import etl_group, source_dag
 
 with source_dag(
     "atacadao__prices__ingestion",
@@ -15,15 +15,4 @@ with source_dag(
     tags=["inflation"],
     description="Atacadão: preços da cesta pessoal",
 ) as dag:
-
-    @task
-    def coletar_precos():
-        from settings import settings
-
-        search_products(
-            store_config_file=_STORE_CONFIG,
-            products_config_file=_PRODUCTS_CONFIG,
-            output_dir=settings.lake_root / "raw" / "inflation" / "atacadao",
-        )
-
-    coletar_precos()
+    etl_group(CONFIG_FILE, ETLS, "precos")
