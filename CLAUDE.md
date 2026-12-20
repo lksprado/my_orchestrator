@@ -83,7 +83,7 @@ DAG irmã, também só de dev e no `.gitignore`: `dags/dag_presentation_export_p
 
 Em seguida a mesma DAG sobe os CSVs (param `drive_schemas`, padrão: os 5 schemas) para a pasta do Drive `GOOGLE_DRIVE_FOLDER_ID` (`tableau-dados`, dona `lucas.prado.per@gmail.com`), numa subpasta por schema. Cada arquivo é sobrescrito no lugar, então o ID não muda; o reenvio só acontece quando o md5 muda, e as revisões antigas são apagadas para não acumular na cota. A service account `finances-py` **não serve** para isso: a cota dela no Drive é zero e ela não pode ser dona de arquivo num Gmail pessoal. O envio usa então um refresh token OAuth do dono da pasta, em `~/.secrets/drive-token.json` (`GOOGLE_DRIVE_TOKEN_FILE`). O token é gerado uma vez no host a partir do cliente OAuth "app para computador" do projeto GCP `finances-py`, em `~/.secrets/drive-oauth-client.json`, com o app de consentimento em produção; em teste, o token expiraria em 7 dias.
 
-Outra DAG só de dev e no `.gitignore`: `dags/dag_investments_files.py` (`investments__portfolio__ingestion`, b3 + avenue). Os Excel e PDFs só existem no lake local, e o YAML do investimentos tem `db_target: models`, então a carga vai direto para o `analytics_dev`. Por isso `raw_b3` e `raw_avenue` ficam fora da lista da `raw_pull_prod`. Em `analytics_prod` essas tabelas não são mais atualizadas. `investments__googlesheets__ingestion` continua em prod.
+Também só de dev e no `.gitignore`: `dags/dag_investments_files.py` (b3 + avenue) e `dags/dag_investments_google.py` (Google Sheets). São dados pessoais: o YAML do investimentos tem `db_target: finances`, então a carga vai para o banco local `finances`, lido pelo projeto dbt privado `my_finances`, e dá erro com `ENV=prod`. Por isso `raw_b3`, `raw_avenue` e `raw_google_sheets` ficam fora da lista da `raw_pull_prod` e não existem em `analytics_prod`.
 
 ### Runtime requirements
 
@@ -115,6 +115,5 @@ Astro project at `/srv/airflow` on `atb`. **The default branch is production**: 
 
 ### Known cross-repo mismatches (not fixable here)
 
-- `investimentos_fgc` SQL reads `intermediate.int_renda_fixa`; my_analytics builds `intermediate_financas.int_renda_fixa` (DAG fails).
 - `atacadao_historico` writes `minha_inflacao.csv` with columns `Mês passado, Var`; my_analytics seed `seed_minha_inflacao.csv` has `Categoria, Mes`.
 - Data from the old databases (`demodados`, `postgres`) does not migrate by itself to `analytics_dev` (upsert tables such as `openweather_daily` must be copied first).
