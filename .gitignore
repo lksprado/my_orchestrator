@@ -21,8 +21,9 @@ logs/
 # existem nesta máquina. Fora do versionamento, o deploy nunca as leva para o atb.
 dags/dag_raw_pull_prod.py
 dags/dag_presentation_export_prod.py
-# investimentos b3/avenue: os Excel/PDF só existem no lake local
+# investimentos: dados pessoais, carregados só no banco local finances
 dags/dag_investments_files.py
+dags/dag_investments_google.py
 
 # backups de edição em massa (sed -i.bak)
 *.bak
